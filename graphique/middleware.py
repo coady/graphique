@@ -95,7 +95,7 @@ def typed(table: ibis.Table, name: str = "", keys: Sequence[str] = ()) -> Datase
 
     Args:
         table: ibis table
-        name: optional prefix for the type names, and enables federation
+        name: optional prefix for the type names
         keys: keys for federation
     """
     return implement(table.schema(), name, keys)(table=table)
@@ -106,7 +106,7 @@ def implement(schema: ibis.Schema, name: str = "", keys: Sequence[str] = ()) -> 
 
     Args:
         schema: ibis schema
-        name: optional prefix for the type names, and enables federation
+        name: optional prefix for the type names
         keys: keys for federation
     """
     types = dict(schema_types(schema))
@@ -135,9 +135,7 @@ def implement(schema: ibis.Schema, name: str = "", keys: Sequence[str] = ()) -> 
             setattr(Table, field, doc_field(getattr(Table, field)))
         Table.filter.arguments = list(Filter.resolve_args(dict(schema_types(schema, filters=True))))
     options = {"name": prefix + "Table", "description": "a dataset with a derived schema"}
-    if name:
-        return strawberry.federation.type(Table, keys=keys, **options)
-    return strawberry.type(Table, **options)
+    return strawberry.federation.type(Table, keys=keys, **options)
 
 
 def row_type(types: Mapping, prefix: str = "") -> type:
