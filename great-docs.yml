@@ -9,7 +9,7 @@ reference:
   contents:
   - name: Dataset
   - name: GraphQL
+  - name: TypedFields
 - title: Functions
   contents:
-  - name: implement
   - name: typed

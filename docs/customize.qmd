@@ -2,26 +2,21 @@
 title: Customize
 ---
 
-By default, `GraphQL(source)` derives typed `filter`, `columns`, and `row` from the schema. This can be done explicitly by calling `implement` on the ibis schema.
+By default, `GraphQL(source)` derives typed `filter`, `columns`, and `row` from the schema. Subclass `Dataset` to register additional fields, and opt in to the typed fields with `TypedFields.from_schema`. The fields can be unpacked, or selected by name.
+
+Protected fields such as `sql` are denied by default; opt in with `strawberry.field(Dataset.sql, ...)`.
 
 ```{python}
 import ibis
 import strawberry
 
-from graphique import Dataset, GraphQL, implement, typed
+from graphique import Dataset, GraphQL, TypedFields, typed
 
 source = ibis.read_parquet("../../tests/fixtures/zipcodes.parquet")
-Table = implement(source.schema())
-issubclass(Table, Dataset)
-```
 
-Subclass `Dataset` - or `Table` to include the typed fields - and register additional fields.
-
-Protected fields such as `sql` are denied by default; opt in with `strawberry.field(Dataset.sql, ...)`.
-
-```{python}
 @strawberry.type
-class Zipcodes(Table):
+class Zipcodes(Dataset):
+    filter, columns, row = TypedFields.from_schema(source.schema(), "Zipcodes")  # named tuple
     sql = strawberry.field(Dataset.sql, permission_classes=[])  # enable permissions
 
     @strawberry.field  # add schema-aware fields manually
@@ -30,7 +25,6 @@ class Zipcodes(Table):
 ```
 
 Call `GraphQL` on a `Query` type with attributes, so that the root value is stored. The types are inferred.
-
 ```{python}
 class Query:
     zipcodes = Zipcodes(table=source)
@@ -54,7 +48,7 @@ execute("""{ zipcodes {
 } }""")
 ```
 
-GraphQL implementations commonly treat top-level fields as [static methods](https://coady.github.io/posts/graphql-root-fields.html#static-methods). Whereas `graphique` requires root values to function as expected. The above example is syntactic sugar for:
+GraphQL implementations commonly treat top-level fields as [static methods](https://coady.github.io/posts/graphql-root-fields.html#static-methods). Whereas `graphique` requires root values to function as expected. The above example is equivalent to:
 ```{python}
 @strawberry.type
 class Query:
@@ -70,6 +64,17 @@ class Query:
     events = typed(source, name="Events", keys=["user_id"])
 ```
 
+Equivalent to:
+```python
+@strawberry.federation.type(keys=["user_id"])
+class EventsTable(Dataset):
+    user_id: str | None = None
+    filter, columns, row = TypedFields.from_schema(source.schema(), "Events")
+
+class Query:
+    events = EventsTable(table=source)
+```
+
 Conversely, federated entity stubs from ID columns can be added. E.g., given a federated `User` type, add a `users` field to return `[User]` from a `user_id` column.
 ```{python}
 from strawberry.federation.schema_directives import Key
@@ -79,7 +84,7 @@ class User:
     id: str
 
 @strawberry.type
-class Events(Table):
+class Events(Dataset):
     @strawberry.field
     def users(self) -> list[User | None]:
         return [None if value is None else User(id=value) for value in self.table["user_id"].to_list()]

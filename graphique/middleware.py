@@ -4,13 +4,14 @@ ASGI GraphQL utilities.
 
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import timedelta
-from typing import ClassVar
+from typing import ClassVar, NamedTuple, Self
 
 import ibis
 import strawberry.asgi
 import strawberry.schema.config
 from strawberry import UNSET, Info
 from strawberry.extensions import tracing
+from strawberry.types.field import StrawberryField
 from strawberry.utils.str_converters import to_camel_case
 
 from .inputs import Filter
@@ -101,6 +102,41 @@ def typed(table: ibis.Table, name: str = "", keys: Sequence[str] = ()) -> Datase
     return implement(table.schema(), name, keys)(table=table)
 
 
+class TypedFields(NamedTuple):
+    """Schema-typed `Dataset` fields, which replace the dynamic methods of the same name."""
+
+    filter: StrawberryField
+    columns: StrawberryField
+    row: StrawberryField
+
+    @classmethod
+    def from_schema(cls, schema: ibis.Schema, prefix: str = "") -> Self:
+        """Return typed fields derived from an ibis schema.
+
+        Args:
+            schema: ibis schema
+            prefix: prefix for the type names
+        """
+        types = dict(schema_types(schema))
+        Columns, Row = columns_type(types, prefix), row_type(types, prefix)
+        filter = doc_field(Dataset.filter)
+        filter.arguments = list(Filter.resolve_args(dict(schema_types(schema, filters=True))))
+
+        def columns(self, info: Info) -> Columns:  # type: ignore
+            """fields for each column"""
+            return Columns(**Dataset.columns(self, info))
+
+        def row(self, info: Info, index: BigInt = 0) -> Row | None:  # type: ignore
+            """Return scalar values at index."""
+            values = Dataset.row(self, info, index)
+            for field, value in values.items():
+                if isinstance(value, Column) and types[field] is not Array:
+                    raise TypeError(f"Field `{field}` cannot represent `Column` value")
+            return Row(**values)
+
+        return cls(filter, doc_field(columns), doc_field(row))
+
+
 def implement(schema: ibis.Schema, name: str = "", keys: Sequence[str] = ()) -> type[Dataset]:
     """Create `Table` type which implements `Dataset` interface with schema-aware fields.
 
@@ -111,29 +147,14 @@ def implement(schema: ibis.Schema, name: str = "", keys: Sequence[str] = ()) -> 
     """
     types = dict(schema_types(schema))
     prefix = to_camel_case(name.title())
-    Columns = columns_type(types, prefix)
-    Row = row_type(types, prefix)
 
     class Table(Dataset):
-        def columns(self, info: Info) -> Columns:  # type: ignore
-            """fields for each column"""
-            return Columns(**super().columns(info))
-
-        def row(self, info: Info, index: BigInt = 0) -> Row | None:  # type: ignore
-            """Return scalar values at index."""
-            row = super().row(info, index)
-            for field, value in row.items():
-                if isinstance(value, Column) and types[field] is not Array:
-                    raise TypeError(f"Field `{field}` cannot represent `Column` value")
-            return Row(**row)
+        if types:  # empty generated types would be invalid
+            filter, columns, row = TypedFields.from_schema(schema, prefix)
 
     for key in keys:
         Table.__annotations__[key] = types[key] | None
         setattr(Table, key, strawberry.field(default=None))
-    if types:
-        for field in ("filter", "columns", "row"):
-            setattr(Table, field, doc_field(getattr(Table, field)))
-        Table.filter.arguments = list(Filter.resolve_args(dict(schema_types(schema, filters=True))))
     options = {"name": prefix + "Table", "description": "a dataset with a derived schema"}
     return strawberry.federation.type(Table, keys=keys, **options)
 

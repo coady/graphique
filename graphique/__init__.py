@@ -1,5 +1,5 @@
 from .interface import Dataset
-from .middleware import GraphQL, MetricsExtension, implement, typed
+from .middleware import GraphQL, MetricsExtension, TypedFields, implement, typed
 
 
 def fetch_record_batch(self, rows_per_batch):
