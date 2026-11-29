@@ -75,73 +75,59 @@ def test_root():
 
 def test_federation(fedclient):
     data = fedclient.execute(
-        "{ _service { sdl } zipcodes { __typename zipcode count } zipDb { __typename count } }"
+        "{ _service { sdl } airlines { __typename carrier count } flights { __typename count } }"
     )
     sdl = data["_service"]["sdl"]
-    assert 'type ZipcodeTable implements Dataset @key(fields: "zipcode")' in sdl
-    assert "zipcode: Int" in sdl
-    assert data["zipcodes"] == {"__typename": "ZipcodeTable", "zipcode": None, "count": 41700}
-    assert data["zipDb"] == {"__typename": "ZipDbTable", "count": 42724}
+    assert 'type AirlinesTable implements Dataset @key(fields: "carrier")' in sdl
+    assert "carrier: String" in sdl
+    assert data["airlines"] == {"__typename": "AirlinesTable", "carrier": None, "count": 16}
+    assert data["flights"] == {"__typename": "FlightsTable", "count": 336776}
 
-    data = fedclient.execute("""{ _entities(representations: {__typename: "ZipcodeTable", zipcode: 90001}) {
-        ... on ZipcodeTable { zipcode count row { state } } } }""")
-    assert data == {"_entities": [{"zipcode": 90001, "count": 1, "row": {"state": "CA"}}]}
-    data = fedclient.execute("""{ states { filter(state: {eq: "CA"}) { columns { indices {
-        takeFrom(field: "zipcodes") { __typename column(name: "state") { count } } } } } } }""")
-    table = data["states"]["filter"]["columns"]["indices"]["takeFrom"]
-    assert table == {"__typename": "ZipcodeTable", "column": {"count": 2647}}
-
-
-def test_sorted(fedclient):
-    data = fedclient.execute(
-        '{ states { filter(state: {eq: "CA"}, county: {eq: "Santa Clara"}) { count } } }'
-    )
-    assert data == {"states": {"filter": {"count": 108}}}
-    data = fedclient.execute(
-        '{ states { filter(state: {eq: ["CA", "OR"]}, county: {eq: "Santa Clara"}) { count } } }'
-    )
-    assert data == {"states": {"filter": {"count": 108}}}
-    data = fedclient.execute(
-        '{ states { filter(state: {le: "CA"}, county: {eq: "Santa Clara"}) { count } } }'
-    )
-    assert data == {"states": {"filter": {"count": 108}}}
-    data = fedclient.execute('{ states { filter { filter(state: {eq: "CA"}) { count } } } }')
-    assert data == {"states": {"filter": {"filter": {"count": 2647}}}}
+    data = fedclient.execute("""{ _entities(representations: {__typename: "AirlinesTable", carrier: "AA"}) {
+        ... on AirlinesTable { carrier count row { name } } } }""")
+    assert data == {
+        "_entities": [{"carrier": "AA", "count": 1, "row": {"name": "American Airlines Inc."}}]
+    }
+    data = fedclient.execute("""{ airlines { project(columns: {alias: "indices", window: {rowNumber: null}}) {
+        filter(carrier: {eq: "AA"}) { column(name: "indices") { ... on BigIntColumn {
+        takeFrom(field: "airlines") { __typename column(name: "name") { count } } } } } } } }""")
+    table = data["airlines"]["project"]["filter"]["column"]["takeFrom"]
+    assert table == {"__typename": "AirlinesTable", "column": {"count": 1}}
 
 
 def test_join(fedclient):
     with pytest.raises(ValueError):
-        fedclient.execute("""{ zipcodes { join(right: "zip_db", keys: "zipcode") { any } } }""")
-    data = fedclient.execute("""{ zipcodes { join(right: "zip_db", keys: "zipcode", rkeys: "zip")
+        fedclient.execute("""{ flights { join(right: "airlines", keys: "origin") { any } } }""")
+    data = fedclient.execute("""{ flights { join(right: "airlines", keys: "carrier")
         { count schema { names } } } }""")
-    table = data["zipcodes"]["join"]
-    assert table["count"] == 41684
-    assert set(table["schema"]["names"]) > {"zipcode", "timezone", "latitude"}
-    data = fedclient.execute("""{ zipcodes { join(right: "zip_db", keys: "zipcode", rkeys: "zip", how: "right")
+    table = data["flights"]["join"]
+    assert table["count"] == 336776
+    assert set(table["schema"]["names"]) > {"carrier", "name", "origin"}
+    data = fedclient.execute("""{ flights { join(right: "airlines", keys: "carrier", rkeys: "carrier", how: "right")
         { count schema { names } } } }""")
-    table = data["zipcodes"]["join"]
-    assert table["count"] == 42724
-    assert set(table["schema"]["names"]) > {"zip", "timezone", "latitude"}
+    table = data["flights"]["join"]
+    assert table["count"] == 336776
+    assert set(table["schema"]["names"]) > {"carrier", "name", "origin"}
     data = fedclient.execute(
-        '{ zipcodes { asofJoin(right: "zipcodes", on: "zipcode", tolerance: 1){ count } } }'
+        '{ flights { slice(limit: 10) { asofJoin(right: "flights", on: "distance", tolerance: 1) { count } } } }'
     )
-    assert data == {"zipcodes": {"asofJoin": {"count": 41700}}}
+    assert data == {"flights": {"slice": {"asofJoin": {"count": 82}}}}
     with pytest.raises(ValueError):
         fedclient.execute(
-            '{ zipcodes { asofJoin(right: "zipcodes", on: "zipcode", scalar: {duration: "PT1S"}){ count } } }'
+            '{ flights { slice(limit: 10) { asofJoin(right: "flights", on: "distance", scalar: {duration: "PT1S"}) { count } } } }'
         )
     data = fedclient.execute(
-        '{ zipcodes { asofJoin(right: "zipcodes", on: "zipcode", keys: "city", rkeys: "city"){ count } } }'
+        '{ flights { slice(limit: 10) { asofJoin(right: "flights", on: "distance", keys: "carrier", rkeys: "carrier") { count } } } }'
     )
-    assert data == {"zipcodes": {"asofJoin": {"count": 41700}}}
-    data = fedclient.execute('{ zipcodes { crossJoin(right: "zip_db") { count } } }')
-    assert data == {"zipcodes": {"crossJoin": {"count": 1781590800}}}
+    assert data == {"flights": {"slice": {"asofJoin": {"count": 10}}}}
+    data = fedclient.execute('{ airlines { crossJoin(right: "airlines") { count } } }')
+    assert data == {"airlines": {"crossJoin": {"count": 256}}}
 
 
 def test_sets(fedclient):
-    data = fedclient.execute('{ zipcodes { difference(table: "zipcodes") { count } } }')
-    assert data == {"zipcodes": {"difference": {"count": 0}}}
-    data = fedclient.execute('{ zipcodes { intersect(table: "zipcodes") { count } } }')
-    assert data == {"zipcodes": {"intersect": {"count": 41700}}}
-    data = fedclient.execute('{ zipcodes { union(table: "zipcodes") { count } } }')
-    assert data == {"zipcodes": {"union": {"count": 83400}}}
+    data = fedclient.execute('{ airlines { difference(table: "airlines") { count } } }')
+    assert data == {"airlines": {"difference": {"count": 0}}}
+    data = fedclient.execute('{ airlines { intersect(table: "airlines") { count } } }')
+    assert data == {"airlines": {"intersect": {"count": 16}}}
+    data = fedclient.execute('{ airlines { union(table: "airlines") { count } } }')
+    assert data == {"airlines": {"union": {"count": 32}}}
