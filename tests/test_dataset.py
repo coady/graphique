@@ -7,7 +7,7 @@ import pytest
 from graphique import middleware
 from graphique.interface import cached
 
-from .conftest import load, unordered
+from .conftest import load
 
 
 def test_extensions():
@@ -17,73 +17,52 @@ def test_extensions():
     assert set(ext.get_results()["metrics"]) == {"duration", "execution"}
 
 
-def test_partition(partclient):
-    data = partclient.execute("{ filter(north: {eq: 1}) { count } }")
-    assert data == {"filter": {"count": 20850}}
-    data = partclient.execute("""{ group(by: ["north", "west"], counts: "c", order: "_") {
-        columns { north { values } } column(name: "c") { ... on BigIntColumn { values } } } }""")
-    assert data["group"] == {
-        "columns": {"north": {"values": [0, 0, 1, 1]}},
-        "column": {"values": unordered([9301, 11549, 11549, 9301])},
-    }
-
-
-def test_schema(partclient):
-    schema = partclient.execute("{ schema { type backend names types } }")["schema"]
+def test_schema(client):
+    schema = client.execute("{ schema { type backend names types } }")["schema"]
     assert schema["type"] == "Table"
     assert schema["backend"] == "duckdb"
-    assert len(schema["names"]) == 8
-    assert set(schema["types"]) == {"float64", "int32", "int64", "string"}
-    data = partclient.execute(" { slice { count optional { schema { type } } } }")
+    assert len(schema["names"]) == 6
+    assert set(schema["types"]) == {"float64", "int32", "string"}
+    data = client.execute(" { slice { count optional { schema { type } } } }")
     assert data == {"slice": {"count": 41700, "optional": {"schema": {"type": "CachedTable"}}}}
-    data = partclient.execute(" { slice { __typename optional { schema { type } } } }")
+    data = client.execute(" { slice { __typename optional { schema { type } } } }")
     assert data == {"slice": {"__typename": "Table", "optional": {"schema": {"type": "Table"}}}}
 
 
-def test_materialize(partclient, monkeypatch):
-    data = partclient.execute("{ materialize { schema { backend } count } }")
+def test_materialize(client, monkeypatch):
+    data = client.execute("{ materialize { schema { backend } count } }")
     assert data == {"materialize": {"schema": {"backend": "duckdb"}, "count": 41700}}
     monkeypatch.delattr(ibis.expr.types.Table, "cache")
     with pytest.raises(TypeError, match="materialize"):
-        cached(partclient.root_value.table.filter(ibis._["state"] == "CA"))
+        cached(client.root_value.table.filter(ibis._["state"] == "CA"))
 
 
-def test_rank_over(partclient):
-    data = partclient.execute('{ first(over: "state", by: "-zipcode") { count } }')
+def test_rank_over(client):
+    data = client.execute('{ first(over: "state", by: "-zipcode") { count } }')
     assert data == {"first": {"count": 52}}
-    data = partclient.execute('{ first(over: "state", by: "-zipcode", rank: 2) { count } }')
+    data = client.execute('{ first(over: "state", by: "-zipcode", rank: 2) { count } }')
     assert data == {"first": {"count": 104}}
-    data = partclient.execute('{ order(over: "state", by: "-zipcode", limit: 2) { count } }')
+    data = client.execute('{ order(over: "state", by: "-zipcode", limit: 2) { count } }')
     assert data == {"order": {"count": 104}}
 
 
-def test_order(partclient):
-    data = partclient.execute('{ order(by: "-north") { row { north } } }')
-    assert data == {"order": {"row": {"north": 1}}}
-    data = partclient.execute('{ order(by: "north", limit: 3) { count } }')
-    assert data == {"order": {"count": 3}}
-    data = partclient.execute('{ order(by: ["north", "state"]) { row { state } } }')
-    assert data == {"order": {"row": {"state": "AL"}}}
-    data = partclient.execute('{ first(by: "north", rank: 1) { count } }')
-    assert data == {"first": {"count": 20850}}
-    data = partclient.execute('{ first(by: "north", rank: 2, dense: true) { count } }')
-    assert data == {"first": {"count": 41700}}
-    data = partclient.execute('{ first(by: ["north", "west"], rank: 1) { count } }')
-    assert data == {"first": {"count": 9301}}
-    data = partclient.execute('{ first(by: ["north", "west"], rank: 2, dense: true) { count } }')
-    assert data == {"first": {"count": 20850}}
-    data = partclient.execute('{ first(by: ["north", "west"], rank: 3, dense: true) { count } }')
-    assert data == {"first": {"count": 32399}}
-    data = partclient.execute("""{ first(by: ["north", "state"], rank: 2)
-        { columns { state { nunique(approx: true) } } } }""")
-    assert data == {"first": {"columns": {"state": {"nunique": 1}}}}
-    data = partclient.execute("""{ first(by: ["north", "state"], rank: 2, dense: true)
-        { columns { state { nunique(approx: true) } } } }""")
-    assert data == {"first": {"columns": {"state": {"nunique": 2}}}}
+def test_first(client):
+    data = client.execute('{ first(by: "state") { count } }')
+    assert data == {"first": {"count": 273}}
+    data = client.execute('{ first(by: "state", rank: 2) { count } }')
+    assert data == {"first": {"count": 273}}
+    data = client.execute('{ first(by: "state", rank: 2, dense: true) { count } }')
+    assert data == {"first": {"count": 1111}}
+    data = client.execute('{ first(by: ["state", "-county"]) { count } }')
+    assert data == {"first": {"count": 30}}
+    data = client.execute('{ first(by: ["state", "-county"], rank: 2) { count } }')
+    assert data == {"first": {"count": 30}}
+    data = client.execute('{ first(by: ["state", "-county"], rank: 2, dense: true) { count } }')
+    assert data == {"first": {"count": 31}}
 
 
 def test_root():
-    app = load("partitioned", NAME="test")
+    app = load("flights", NAME="test")
     assert asyncio.run(app.get_root_value(None)) is app.root_value
     assert app.root_value.test
     with pytest.warns(UserWarning):

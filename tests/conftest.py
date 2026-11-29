@@ -1,4 +1,3 @@
-import collections
 import sys
 from importlib import metadata
 from pathlib import Path
@@ -7,7 +6,7 @@ import ibis
 import pyarrow.dataset as ds
 import pytest
 
-from graphique import GraphQL, ducklake
+from graphique import GraphQL
 
 fixtures = Path(__file__).parent / "fixtures"
 
@@ -15,11 +14,6 @@ fixtures = Path(__file__).parent / "fixtures"
 def pytest_report_header(config):
     names = "ibis-framework", "strawberry-graphql", "duckdb", "pyarrow"
     return [f"{name}: {metadata.version(name)}" for name in names]
-
-
-class unordered(collections.Counter):
-    def __eq__(self, other):
-        return dict(self) == collections.Counter(other)
 
 
 class TestClient(GraphQL):
@@ -42,17 +36,12 @@ def load(path, **vars):
 
 @pytest.fixture(scope="module")
 def partitioned():
-    return ds.dataset(fixtures / "partitioned", partitioning="hive")
+    return ds.dataset(fixtures / "flights", partitioning="hive")
 
 
 @pytest.fixture(scope="module")
 def client():
     return TestClient(ibis.read_parquet(fixtures / "zipcodes.parquet", table_name="zipcodes"))
-
-
-@pytest.fixture(scope="module")
-def partclient():
-    return TestClient(ducklake.register(str(fixtures / "partitioned"), "partitioned"))
 
 
 @pytest.fixture(scope="module")

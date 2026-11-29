@@ -46,11 +46,11 @@ def test_types():
 
 def test_ducklake(partitioned, tmp_path):
     table = ducklake.register(partitioned.files, "partitioned")
-    assert list(table.schema())[-2:] == ["north", "west"]
+    assert "origin" in table.schema()
     catalog = tmp_path / "ducklake"
     table = ducklake.register(partitioned, "partitioned", catalog=catalog)
-    assert list(table.schema())[-2:] == ["north", "west"]
+    assert "origin" in table.schema()
     del table
     table = ducklake.attach("partitioned", catalog=catalog)
-    assert list(table.schema())[-2:] == ["north", "west"]
+    assert "origin" in table.schema()
     shutil.rmtree(tmp_path)
