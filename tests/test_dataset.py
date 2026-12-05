@@ -78,13 +78,13 @@ def test_federation(fedclient):
         "{ _service { sdl } airlines { __typename carrier count } flights { __typename count } }"
     )
     sdl = data["_service"]["sdl"]
-    assert 'type AirlinesTable implements Dataset @key(fields: "carrier")' in sdl
+    assert 'type Airlines implements Dataset @key(fields: "carrier")' in sdl
     assert "carrier: String" in sdl
-    assert data["airlines"] == {"__typename": "AirlinesTable", "carrier": None, "count": 16}
-    assert data["flights"] == {"__typename": "FlightsTable", "count": 336776}
+    assert data["airlines"] == {"__typename": "Airlines", "carrier": None, "count": 16}
+    assert data["flights"] == {"__typename": "Flights", "count": 336776}
 
-    data = fedclient.execute("""{ _entities(representations: {__typename: "AirlinesTable", carrier: "AA"}) {
-        ... on AirlinesTable { carrier count row { name } } } }""")
+    data = fedclient.execute("""{ _entities(representations: {__typename: "Airlines", carrier: "AA"}) {
+        ... on Airlines { carrier count row { name } } } }""")
     assert data == {
         "_entities": [{"carrier": "AA", "count": 1, "row": {"name": "American Airlines Inc."}}]
     }
@@ -92,7 +92,7 @@ def test_federation(fedclient):
         filter(carrier: {eq: "AA"}) { column(name: "indices") { ... on BigIntColumn {
         takeFrom(field: "airlines") { __typename column(name: "name") { count } } } } } } } }""")
     table = data["airlines"]["project"]["filter"]["column"]["takeFrom"]
-    assert table == {"__typename": "AirlinesTable", "column": {"count": 1}}
+    assert table == {"__typename": "Airlines", "column": {"count": 1}}
 
 
 def test_join(fedclient):

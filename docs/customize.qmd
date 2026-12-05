@@ -2,7 +2,7 @@
 title: Customize
 ---
 
-By default, `GraphQL(source)` derives typed `filter`, `columns`, and `row` from the schema. Subclass `Dataset` to register additional fields, and opt in to the typed fields with `TypedFields.from_schema`. The fields can be unpacked, or selected by name.
+By default, `GraphQL(table)` derives typed `filter`, `columns`, and `row` from the schema. Subclass `Dataset` to register additional fields, and opt in to the typed fields with `TypedFields.from_schema`. The fields can be unpacked, or selected by name.
 
 Protected fields such as `sql` are denied by default; opt in with `strawberry.field(Dataset.sql, ...)`.
 
@@ -12,11 +12,11 @@ import strawberry
 
 from graphique import Dataset, GraphQL, TypedFields, typed
 
-source = ibis.read_parquet("../../tests/fixtures/zipcodes.parquet")
+table = ibis.read_parquet("../../tests/fixtures/zipcodes.parquet")
 
 @strawberry.type
 class Zipcodes(Dataset):
-    filter, columns, row = TypedFields.from_schema(source.schema(), "Zipcodes")  # named tuple
+    filter, columns, row = TypedFields.from_schema(table.schema(), "Zipcodes")  # named tuple
     sql = strawberry.field(Dataset.sql, permission_classes=[])  # enable permissions
 
     @strawberry.field  # add schema-aware fields manually
@@ -27,9 +27,18 @@ class Zipcodes(Dataset):
 Call `GraphQL` on a `Query` type with attributes, so that the root value is stored. The types are inferred.
 ```{python}
 class Query:
-    zipcodes = Zipcodes(table=source)
+    zipcodes = Zipcodes(table=table)
 
 app = GraphQL(Query)
+```
+
+GraphQL implementations commonly treat top-level fields as [static methods](https://coady.github.io/posts/graphql-root-fields.html#static-methods). Whereas `graphique` requires root values to function as expected. The above example is equivalent to:
+```{python}
+@strawberry.type
+class Query:
+    zipcodes: Zipcodes
+
+Query(zipcodes=Zipcodes(table=table))
 ```
 
 ### Usage
@@ -48,44 +57,38 @@ execute("""{ zipcodes {
 } }""")
 ```
 
-GraphQL implementations commonly treat top-level fields as [static methods](https://coady.github.io/posts/graphql-root-fields.html#static-methods). Whereas `graphique` requires root values to function as expected. The above example is equivalent to:
-```{python}
-@strawberry.type
-class Query:
-    zipcodes: Zipcodes
-
-app = GraphQL(Query(zipcodes=Zipcodes(table=source)))
-```
-
 ### Federation
-Federated keys will automatically resolve by equality. Naturally there is no guarantee of uniqueness; a filtered table is returned. E.g., a `User` type could add a field for the user's events.
-```python
+Federated keys will automatically resolve by equality. Naturally there is no guarantee of uniqueness; a filtered table is returned.
+```{python}
+table = ibis.read_parquet("../../tests/fixtures/flights")
+
 class Query:
-    events = typed(source, name="Events", keys=["user_id"])
+    flights = typed(table, name="Flights", keys=["carrier", "flight"])
 ```
 
 Equivalent to:
-```python
-@strawberry.federation.type(keys=["user_id"])
-class EventsTable(Dataset):
-    user_id: str | None = None
-    filter, columns, row = TypedFields.from_schema(source.schema(), "Events")
+```{python}
+@strawberry.federation.type(keys=["carrier", "flight"])
+class Flights(Dataset):
+    carrier: str | None = None
+    flight: int | None = None
+    filter, columns, row = TypedFields.from_schema(table.schema(), "Flights")
 
 class Query:
-    events = EventsTable(table=source)
+    flights = Flights(table=table)
 ```
 
-Conversely, federated entity stubs from ID columns can be added. E.g., given a federated `User` type, add a `users` field to return `[User]` from a `user_id` column.
+Conversely, federated entity stubs from ID columns can be added. E.g., given a federated `Carrier` type, add a `carriers` field to return the type instead of the ID.
 ```{python}
 from strawberry.federation.schema_directives import Key
 
-@strawberry.type(directives=[Key(fields="id", resolvable=False)])
-class User:
-    id: str
+@strawberry.type(directives=[Key(fields="carrier", resolvable=False)])
+class Carrier:
+    carrier: str
 
 @strawberry.type
-class Events(Dataset):
+class Flights(Dataset):
     @strawberry.field
-    def users(self) -> list[User | None]:
-        return [None if value is None else User(id=value) for value in self.table["user_id"].to_list()]
+    def carriers(self) -> list[Carrier | None]:
+        return [None if carrier is None else Carrier(carrier=carrier) for carrier in self.table["carrier"].to_list()]
 ```

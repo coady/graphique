@@ -155,7 +155,7 @@ def implement(schema: ibis.Schema, name: str = "", keys: Sequence[str] = ()) -> 
     for key in keys:
         Table.__annotations__[key] = types[key] | None
         setattr(Table, key, strawberry.field(default=None))
-    options = {"name": prefix + "Table", "description": "a dataset with a derived schema"}
+    options = {"name": prefix or "Table", "description": "a dataset with a derived schema"}
     return strawberry.federation.type(Table, keys=keys, **options)
 
 
