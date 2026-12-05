@@ -5,6 +5,13 @@ Copy and customize as needed. Demonstrates:
 * named versus root query type
 * parquet dataset as ibis table, optionally with DuckLake
 * projection at startup
+
+Configured with [Starlette's config](https://www.starlette.io/config/): environment variables or a `.env` file.
+* PARQUET_PATH: path to the parquet directory or file
+* NAME = '': GraphQL field on `Query`; defaults to root type
+* COLUMNS = None: list of names, or mapping of aliases, of columns to select
+
+Configuration options are a convenient no-code solution, but are subject to change.
 """
 
 import json

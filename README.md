@@ -8,103 +8,84 @@
 [![image](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![ty](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ty/main/assets/badge/v0.json)](https://github.com/astral-sh/ty)
 
-[GraphQL](https://graphql.org) service for [ibis](https://ibis-project.org) tables. Ibis supports [20+ backends](https://ibis-project.org/why#how-does-ibis-work) — DuckDB, PostgreSQL, Polars, BigQuery, etc. — so the same query API works across local files and remote databases. The schema is derived automatically.
-
-[Parquet](https://parquet.apache.org) datasets can use `ibis.read_parquet`. For hive-partitioned data, [DuckLake](https://ducklake.select/) (`graphique.ducklake.register` / `attach`) keeps partition metadata in a catalog so DuckDB can prune and count without scanning footers.
+[GraphQL](https://graphql.org) service for Python dataframes and [Parquet](https://parquet.apache.org) datasets, built on [Ibis](https://ibis-project.org) and [Strawberry](https://strawberry.rocks). The schema is derived from the tables, queries run on any of ibis's [20+ backends](https://ibis-project.org/why#how-does-ibis-work) — DuckDB, PostgreSQL, Polars, BigQuery, etc. — and services are ready to join a [federated](https://www.apollographql.com/docs/graphos/schema-design/federated-schemas/federation) supergraph. Examples and utilities facilitate using [DuckDB](https://duckdb.org/) - the default backend - and partitioned parquet datasets.
 
 ## Usage
-There is an example app which reads a parquet dataset.
+An app is configured in Python: attach tables to a `Query` type.
+```python
+import ibis
+from graphique import GraphQL
+
+
+class Query:
+    flights = ibis.read_parquet("flights.parquet")
+    airlines = ibis.read_parquet("airlines.parquet")
+
+
+app = GraphQL(Query)
+```
+
+Start like any [ASGI](https://asgi.readthedocs.io/en/latest/index.html) app.
+```console
+uvicorn <module>:app
+```
+
+### Quickstart
+The example app serves any parquet file or directory. If no `NAME` is specified, table is the root query type.
 ```console
 env PARQUET_PATH=... uvicorn graphique.service:app
 ```
 
-Open http://localhost:8000/ to try out the API in [GraphiQL](https://github.com/graphql/graphiql/tree/main/packages/graphiql#readme). There is a test fixture at `./tests/fixtures/zipcodes.parquet`.
+Open http://localhost:8000/ to try out the API in [GraphiQL](https://github.com/graphql/graphiql/tree/main/packages/graphiql#readme). There are test fixtures at `./tests/fixtures/`. Configuration options are in the `./graphique/service.py` example, which is also a starting point for a custom app.
 
 ```console
 env PARQUET_PATH=... strawberry export-schema graphique.service:app.schema
 ```
 outputs the graphql schema.
 
-### Configuration
-The example app uses [Starlette's config](https://www.starlette.io/config/): in environment variables or a `.env` file.
-
-* PARQUET_PATH: path to the parquet directory or file
-* NAME = '': GraphQL field on `Query`; defaults to root type
-* COLUMNS = None: list of names, or mapping of aliases, of columns to select
-
-Configuration options exist to provide a convenient no-code solution, but are subject to change in the future. Using a custom app is recommended for production usage.
-
-### App
-For more options create a custom [ASGI](https://asgi.readthedocs.io/en/latest/index.html) app. Call graphique's `GraphQL` on an ibis [Table](https://ibis-project.org/reference/expression-tables).
-Use a `Query` type with table attributes for multiple roots, and to enable federation.
-
+### Customize
+Datasets are federated by default; use `typed` to add keys. Additionally subclass `Dataset` to add fields, and opt in to the schema-typed fields with `TypedFields`.
 ```python
-import ibis
-from graphique import GraphQL, typed
+import strawberry
+from graphique import Dataset, TypedFields, typed
 
-# any ibis backend: DuckDB, PostgreSQL, Polars, BigQuery, ...
-table = ibis.read_parquet(...)  # or `ibis.connect(...).table(...)`
-app = GraphQL(table)  # Table is root query type
+flights = ibis.read_parquet("flights.parquet")
 
 
-# multiple named fields, with optional federation keys
+@strawberry.type
+class Flights(Dataset):
+    filter, columns, row = TypedFields.from_schema(flights.schema(), "Flights")
+
+    @strawberry.field
+    def carriers(self) -> list[str]:
+        return self.table.select("carrier").distinct()["carrier"].to_list()
+
+
 class Query:
-    name = table  # or `typed(table, name, keys=...)`
-
-
-app = GraphQL(Query)
+    flights = Flights(table=flights)
+    airlines = typed(ibis.read_parquet("airlines.parquet"), name="airlines", keys=["carrier"])
 ```
 
-Start like any ASGI app.
-
-```console
-uvicorn <module>:app
-```
+### Features
+* **Derived schema**: typed `filter` arguments, `columns`, and `row` fields from the table schema, with a `Column` type for every ibis data type.
+* **Any backend**: queries compile to lazy ibis expressions, with no Python loops. Scalars do not become Python types until serialized, and tables are cached automatically when multiple fields are requested. `toSql` shows the compiled query.
+* **Federation**: named tables are federation types; `keys` make them entities resolved by equality. Tables can also return entity stubs from ID columns, linking to types in other subgraphs.
+* **Extensible**: subclass `Dataset` and add fields with Strawberry.
+* **Safe defaults**: raw `sql` is denied unless permissions are opted in.
+* **Operations**: `MetricsExtension` reports per-resolver timings. For partitioned parquet, [DuckLake](https://ducklake.select) (`graphique.ducklake.register` / `attach`) keeps partition metadata in a catalog, so DuckDB can prune and count without scanning footers; `attach` opens it read-only for multiple workers. `python -m graphique.partition` in `graphique[cli]` writes hive-layout parquet out-of-core.
 
 ### API
-#### types
-* `Dataset`: GraphQL interface over an ibis table.
-* `Table`: implements the `Dataset` interface. Adds typed `filter` arguments, `columns` field, and `row` field from introspecting the schema.
-* `Column`: interface for an ibis column. Each data type has a corresponding column implementation: Boolean, Int, BigInt, Float, Decimal, Date, Datetime, Time, Duration, Base64, String, Array, Struct. All columns have a `values` field for their list of scalars. Additional fields vary by type.
-* `Row`: scalar fields. Tables are column-oriented, and graphique encourages that usage for performance. A single `row` field is provided for convenience, but a field for a list of rows is not. Requesting parallel columns is far more efficient.
+Each table implements the `Dataset` interface, with fields for:
 
-#### selection
-* `slice`: contiguous selection of rows
-* `filter`: select rows by predicates
-* `join`, `asofJoin`, `crossJoin`: join tables by key columns
-* `difference`, `intersect`, `union`: set operations on tables
-* `take`: rows by index
-* `dropNull`: remove rows with nulls
+* selection: `filter`, `slice`, `take`, `dropNull`, joins, and set operations
+* projection: `project`, `columns`, `column`, `row`, `cast`, `unpack`, `fillNull`
+* aggregation: `group`, `distinct`, `runs`, `unnest`, `count`, `any`
+* ordering: `order`, `first`
+* reflection: `schema`, `optional`, `toSql`
 
-#### projection
-* `project`: project columns with expressions
-* `columns`: provides a field for every `Column` in the schema
-* `column`: access a column of any type by name
-* `row`: provides a field for each scalar of a single row
-* `cast`: cast column types
-* `unpack`: project struct fields
-* `fillNull`: fill null values
+Columns implement the `Column` interface, with a type for each data type: Boolean, Int, BigInt, Float, Decimal, Date, Datetime, Time, Duration, Base64, String, Array, Struct. All columns have a `values` field; additional fields vary by type.
 
-#### aggregation
-* `group`: group by given columns, and aggregate the others
-* `distinct`: group with all columns
-* `runs`: group by adjacency
-* `unnest`: unnest an array column
-* `count`, `any`: number of rows
-
-#### ordering
-* `order`: sort table by given columns
-* `first`: sort and filter by rank
-
-#### reflection
-* `schema`: field names and types
-* `optional`: nullable for errors
-* `toSql`: compiles SQL query
-
-### Performance
-Performance is dependent on the Ibis backend, which defaults to DuckDB. There are no internal Python loops. Scalars do not become Python types until serialized. Table fields are lazily evaluated up until scalars are reached, and automatically cached as needed for multiple fields.
-
-For partitioned parquet datasets, [DuckLake](https://ducklake.select) provides performance benefits over `ibis.read_parquet`; see `graphique.ducklake.{register,attach}` for helpers. `python -m graphique.partition` in `graphique[cli]` writes hive-layout parquet out-of-core.
+Tables are column-oriented, and graphique encourages that usage for performance. A single `row` field is provided for convenience, but a field for a list of rows is not; requesting parallel columns is far more efficient.
 
 ## Installation
 ```console
