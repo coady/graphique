@@ -29,12 +29,17 @@ def test_schema(client):
     assert data == {"slice": {"__typename": "Table", "optional": {"schema": {"type": "Table"}}}}
 
 
-def test_materialize(client, monkeypatch):
-    data = client.execute("{ materialize { schema { backend } count } }")
-    assert data == {"materialize": {"schema": {"backend": "duckdb"}, "count": 41700}}
-    monkeypatch.delattr(ibis.expr.types.Table, "cache")
-    with pytest.raises(TypeError, match="materialize"):
-        cached(client.root_value.table.filter(ibis._["state"] == "CA"))
+def test_cache(client, monkeypatch):
+    data = client.execute("{ cache { schema { backend type } } }")
+    assert data == {"cache": {"schema": {"backend": "duckdb", "type": "CachedTable"}}}
+    data = client.execute("{ materialize { schema { backend type } } }")
+    assert data == {"materialize": {"schema": {"backend": "duckdb", "type": "Table"}}}
+    table = client.root_value.table[:1]
+    monkeypatch.delattr(ibis.Table, "cache")
+    with pytest.raises(AttributeError, match="cache"):
+        cached(table, "backend")
+    assert cached(table, "memory") is not table
+    assert cached(table, "off") is table
 
 
 def test_rank_over(client):

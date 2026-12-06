@@ -66,7 +66,13 @@ Each field resolver transforms a table or column as needed. Ibis is [lazily exec
 
 This can have varying results in the few fields which implicitly reference "all" columns: `distinct(on: null)` and `dropNull`.
 
-There is a `materialize` field to force client-side caching. Some backends cache on the server, and may not have permissions to do so.
+Some backends cache on the server, and may not have permissions to do so, e.g., a read-only PostgreSQL connection. The `Dataset.caching` policy configures the behavior per type:
+
+* `backend` (default): built-in `Table.cache`
+* `memory`: an in-memory table on the default backend
+* `off`: disable caching
+
+Clients can also cache explicitly with the `cache` field, optionally forcing an in-memory table.
 
 ## Arrays
 Ibis [Array columns](https://ibis-project.org/reference/expression-collections#ibis.expr.types.arrays.ArrayValue) are supported. `unnest` flattens arrays back to scalars, and `group: {aggregate: {collect: ...}}` also creates arrays.

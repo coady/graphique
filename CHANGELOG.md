@@ -7,10 +7,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 * `Dataset.filter` field with `where`
 * `ArrayColumn` supports `JSON` fields
+* `Dataset.caching` policy
+* `cache` field with `memory` option
 
 ### Changed
 * `JSONColumn` renamed to `StructColumn`
 * federation `keys` have nullable fields for composition
+
+### Deprecated
+* `materialize` field replaced by `cache(memory: true)`
 
 ### Removed
 * Direct dataset support

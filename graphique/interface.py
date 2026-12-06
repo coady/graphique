@@ -9,7 +9,7 @@ import functools
 import itertools
 import operator
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Self
+from typing import ClassVar, Literal, Self
 
 import ibis.expr.operations as ops
 import ibis.expr.types
@@ -24,6 +24,8 @@ from strawberry.scalars import JSON
 from .inputs import Aggregates, Expression, Field, Filter, Projection, Scalars
 from .models import Column, doc_field
 from .scalars import BigInt, getitems, links, order_key
+
+Caching = Literal["backend", "memory", "off"]
 
 
 def selections(*fields) -> collections.Counter:
@@ -53,19 +55,22 @@ def references(field) -> Iterator:
             yield from references(getattr(field, name, []))
 
 
-def cached(table: ibis.Table) -> ibis.Table:
-    """Cache table if needed, on error raise with advice to use `materialize`."""
+def cached(table: ibis.Table, policy: Caching) -> ibis.Table:
+    """Cache table if needed, according to the caching policy."""
     op = table.op()
     while isinstance(op, (ops.Project, ops.DropColumns, ops.AliasedRelation)) and all(
         isinstance(value, ops.Field) for value in op.values.values()
     ):
         op = op.parent
-    if isinstance(op, ops.PhysicalTable):
+    if policy == "off" or isinstance(op, ops.PhysicalTable):
         return table
+    if policy == "memory":
+        return ibis.memtable(table.to_pyarrow())
     try:
         return table.cache()
     except Exception as exc:
-        raise TypeError(f"{exc}: see `materialize` for client-side caching") from exc
+        exc.add_note("see `Dataset.caching` policy or `cache(memory: true)` field")
+        raise
 
 
 @functools.cache
@@ -95,7 +100,16 @@ class Schema:
 
 @strawberry.interface(description="ibis `Table`")
 class Dataset:
+    """Dataset interface."""
+
     table: strawberry.Private[ibis.Table]
+    caching: ClassVar[Caching] = "backend"
+    """Policy for tables reused by multiple fields.
+
+    * `backend` uses [cache](https://ibis-project.org/reference/expression-tables#ibis.expr.types.relations.Table.cache)
+    * `memory` creates an [in-memory table](https://ibis-project.org/reference/expression-tables.html#ibis.memtable) on the default backend
+    * `off` disables caching
+    """
 
     def resolve(self, info: Info, table: ibis.Table) -> Self:
         """Cache the table if it will be reused."""
@@ -103,7 +117,7 @@ class Dataset:
         counts["schema"] = counts["toSql"] = 0
         if counts.total() > 1:
             names = self.select(info, table) or [ibis.row_number()]
-            table = cached(table.select(*names))
+            table = cached(table.select(*names), self.caching)
         return type(self)(table=table)
 
     @classmethod
@@ -155,14 +169,20 @@ class Dataset:
         """Nullable field to stop error propagation, enabling partial query results."""
         return self.resolve(info, self.table)
 
-    @doc_field
-    def materialize(self, info: Info) -> Self:
-        """[Materialize](https://ibis-project.org/reference/expression-tables.html#ibis.memtable) an in-memory table.
+    @doc_field(
+        memory=f"create an [in-memory table]({links.ref}/expression-tables#ibis.memtable) instead"
+    )
+    def cache(self, info: Info, memory: bool = False) -> Self:
+        """[Cache](https://ibis-project.org/reference/expression-tables#ibis.expr.types.relations.Table.cache) the table explicitly.
 
-        An alternative to implicit [table caching](https://ibis-project.org/reference/expression-tables.html#ibis.expr.types.relations.Table.cache), which may fail or only cache server side.
+        Tables reused by multiple fields are otherwise cached according to the server's policy.
         """
-        names = self.select(info, self.table) or [ibis.row_number()]
-        return type(self)(table=ibis.memtable(self.table.select(*names).to_pyarrow()))
+        table = self.table.select(*(self.select(info, self.table) or [ibis.row_number()]))
+        return type(self)(table=ibis.memtable(table.to_pyarrow()) if memory else table.cache())
+
+    @strawberry.field(deprecation_reason="use `cache(memory: true)`")
+    def materialize(self, info: Info) -> Self:
+        return self.cache(info, memory=True)  # type: ignore
 
     @strawberry.field(
         description=f"[Count]({links.ref}/expression-tables#ibis.expr.types.relations.Table.count) the number of rows."
@@ -200,7 +220,7 @@ class Dataset:
         if cast:
             column = (column.try_cast if try_ else column.cast)(cast)
         if selections(*info.selected_fields).total() > 1:
-            column = cached(column.as_table())[0]
+            column = cached(column.as_table(), self.caching)[0]
         return Column.cast(column)
 
     @doc_field(
@@ -523,7 +543,7 @@ class Dataset:
         for field in info.selected_fields:
             counts.update(selections(*field.selections))
         if counts.total() > 1:
-            table = cached(table.select(*names))
+            table = cached(table.select(*names), self.caching)
         return {name: Column.cast(table[name]) for name in names}
 
     def row(self, info: Info, index: int = 0) -> dict:
