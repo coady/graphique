@@ -106,8 +106,11 @@ class TypedFields(NamedTuple):
     """Schema-typed `Dataset` fields, which replace the dynamic methods of the same name."""
 
     filter: StrawberryField
+    """filter with typed arguments"""
     columns: StrawberryField
+    """columns with typed objects"""
     row: StrawberryField
+    """row with typed scalars"""
 
     @classmethod
     def from_schema(cls, schema: ibis.Schema, prefix: str = "") -> Self:

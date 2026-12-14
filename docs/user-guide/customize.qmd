@@ -12,7 +12,7 @@ import strawberry
 
 from graphique import Dataset, GraphQL, TypedFields, typed
 
-table = ibis.read_parquet("../../tests/fixtures/zipcodes.parquet")
+table = ibis.read_parquet("../../../../tests/fixtures/zipcodes.parquet")
 
 @strawberry.type
 class Zipcodes(Dataset):
@@ -60,7 +60,7 @@ execute("""{ zipcodes {
 ### Federation
 Federated keys will automatically resolve by equality. Naturally there is no guarantee of uniqueness; a filtered table is returned.
 ```{python}
-table = ibis.read_parquet("../../tests/fixtures/flights")
+table = ibis.read_parquet("../../../../tests/fixtures/flights")
 
 class Query:
     flights = typed(table, name="Flights", keys=["carrier", "flight"])

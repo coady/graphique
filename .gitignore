@@ -1,5 +1,3 @@
 __pycache__/
 .coverage
-great-docs/
-docs/schema.graphql
 uv.lock
