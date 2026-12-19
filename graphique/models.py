@@ -105,7 +105,7 @@ class GenericColumn[T](Column):
     @doc_field
     def distinct(self) -> Set[T]:
         """distinct values and counts"""
-        return Set(value_counts=ibis.memtable(self.column.value_counts().to_pyarrow()))
+        return Set(value_counts=ibis.memtable(self.column.value_counts()))
 
     @col_field
     def first(self) -> T | None:

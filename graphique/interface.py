@@ -65,7 +65,7 @@ def cached(table: ibis.Table, policy: Caching) -> ibis.Table:
     if policy == "off" or isinstance(op, ops.PhysicalTable):
         return table
     if policy == "memory":
-        return ibis.memtable(table.to_pyarrow())
+        return ibis.memtable(table)
     try:
         return table.cache()
     except Exception as exc:
@@ -178,7 +178,7 @@ class Dataset:
         Tables reused by multiple fields are otherwise cached according to the server's policy.
         """
         table = self.table.select(*(self.select(info, self.table) or [ibis.row_number()]))
-        return type(self)(table=ibis.memtable(table.to_pyarrow()) if memory else table.cache())
+        return type(self)(table=ibis.memtable(table) if memory else table.cache())
 
     @strawberry.field(deprecation_reason="use `cache(memory: true)`")
     def materialize(self, info: Info) -> Self:
@@ -549,7 +549,7 @@ class Dataset:
     def row(self, info: Info, index: int = 0) -> dict:
         """Scalar values at index."""
         names = selections(*info.selected_fields)
-        table = ibis.memtable(self.table.select(*names)[index:][:1].to_pyarrow())
+        table = ibis.memtable(self.table.select(*names)[index:][:1])
         row = {}
         for name in table.columns:
             (row[name],) = table[name].to_list()
