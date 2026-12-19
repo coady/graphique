@@ -3,7 +3,7 @@ import shutil
 import ibis
 import pytest
 
-from graphique import ducklake
+from graphique import ducklake, polars
 from graphique.scalars import (
     BigInt,
     Duration,
@@ -54,3 +54,8 @@ def test_ducklake(partitioned, tmp_path):
     table = ducklake.attach("partitioned", catalog=catalog)
     assert "origin" in table.schema()
     shutil.rmtree(tmp_path)
+
+
+def test_polars(partitioned):
+    table = polars.connect().read_parquet(partitioned.files)
+    assert table.count().to_pyarrow().as_py() == 336776
