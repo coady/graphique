@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * `polars.connect` backend for streaming Polars
 
 ### Changed
+* `Expression` with `name` and scalar implies `eq`
 * `JSONColumn` renamed to `StructColumn`
 * federation `keys` have nullable fields for composition
 

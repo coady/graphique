@@ -186,8 +186,8 @@ def test_where(client):
     data = client.execute("""{ filter(where: {inv: {eq: [{name: "state"}, {value: "CA"}]}})
         { count } }""")
     assert data == {"filter": {"count": 39053}}
-    with pytest.raises(ValueError):
-        client.execute('{ filter(where: {name: "state", value: "CA"}) { count } }')
+    data = client.execute('{ filter(where: {name: "state", value: "CA"}) { count } }')
+    assert data == {"filter": {"count": 2647}}
     with pytest.raises(ValueError, match="name or alias"):
         client.execute("{ project(columns: {}) { count } }")
     data = client.execute("""{ filter(where: {eq: [{name: "state"}, {value: "CA"}]})
@@ -208,7 +208,8 @@ def test_cast(client):
 def test_project(client):
     assert client.execute("{ project(columns: []) { optional { schema { type } } } }")
     with pytest.raises(ValueError, match="one key"):
-        client.execute('{ project(columns: [{name: "state", value: ""}]) { schema { type } } }')
+        client.execute("""{ project(columns: [{name: "state", inv: {name: "state"}}]) {
+            schema { type } } }""")
     with pytest.raises(ValueError, match="alias"):
         client.execute('{ project(columns: {inv: {name: "state"}}) { schema { type } } }')
     data = client.execute("""{ project(columns: {alias: "zipcode", numeric: {cumsum: {name: "zipcode"}}}) {

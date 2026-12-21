@@ -227,7 +227,7 @@ class Scalars:
 
 @strawberry.input(description=f"[expression API]({links.ref}/#expression-api)")
 class Expression:
-    name: list[str] = default_field([], description="column name(s)")
+    name: list[str] = default_field([], description="column name(s); with a scalar implies `eq`")
     value: JSON | None = default_field(description="JSON scalar", nullable=True)
     scalar: Scalars | None = default_field(description="typed scalar")
 
@@ -239,6 +239,7 @@ class Expression:
     ge: list[Expression] = default_field([], description=r"\>=")
     isin: list[Expression] = default_field([], func=ibis.Column.isin)
     notin: list[Expression] = default_field([], func=ibis.Column.notin)
+    identical_to: list[Expression] = default_field([], func=ibis.Column.identical_to)
 
     inv: Expression | None = default_field(description="~")
     and_: list[Expression] = default_field([], name="and", description="&")
@@ -291,6 +292,8 @@ class Expression:
         fields = list(self)
         if len(fields) == 1:
             return fields[0]
+        if len(fields) == 2 and self.name and (self.value is not UNSET or self.scalar):
+            return operator.eq(*fields)  # implicit `eq`
         raise ValueError(f"'Expression' must specify one key (found {len(fields)})")
 
 
