@@ -17,17 +17,11 @@ def order_key(name: str):
     return (ibis.desc if name.startswith("-") else ibis.asc)(ibis._[name.lstrip("-")])
 
 
-def connect(memory_limit: str = "", **config):
-    if memory_limit:
-        config["memory_limit"] = memory_limit
-    return ibis.duckdb.connect(**config)
-
-
-def compact(root: str, *sort: str, memory_limit: str = "", max_files: int = 1):
+def compact(root: str, *sort: str, max_files: int = 1, **config):
     """Compact parquet partitions with optional sorting."""
     order = list(map(order_key, sort))
     files = {path: names for path, dirs, names in Path(root).walk() if not dirs and names}
-    con = connect(memory_limit)
+    con = ibis.duckdb.connect(preserve_insertion_order=not sort, **config)
     for path in tqdm(files, desc="Compact"):
         temp = path.parent / "temp.parquet"
         table = con.read_parquet(path, hive_partitioning=False)
@@ -49,12 +43,13 @@ def partition(
     memory_limit: Annotated[str, typer.Option(help="duckdb memory limit")] = "",
 ):
     """Partition dataset by keys."""
-    con = connect(memory_limit, preserve_insertion_order=not sort)
+    config = {"memory_limit": memory_limit} if memory_limit else {}
+    con = ibis.duckdb.connect(preserve_insertion_order=not sort, **config)
     con.settings["enable_progress_bar"] = True
     partition_by = partitioning[0] if len(partitioning) == 1 else tuple(partitioning)
     con.read_parquet(src).to_parquet(dest, partition_by=partition_by, write_partition_columns=False)
     con.disconnect()
-    compact(dest, *sort, memory_limit=memory_limit)
+    compact(dest, *sort, **config)
 
 
 if __name__ == "__main__":
