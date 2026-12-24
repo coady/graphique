@@ -10,4 +10,4 @@ html: docs/user-guide/schema.graphql
 	uv run --group docs great-docs build
 
 docs/user-guide/schema.graphql: graphique/*.py
-	PARQUET_PATH=tests/fixtures/zipcodes.parquet uv run strawberry export-schema graphique.service:app.schema > $@
+	PARQUET_PATH=tests/fixtures/penguins.parquet uv run strawberry export-schema graphique.service:app.schema > $@

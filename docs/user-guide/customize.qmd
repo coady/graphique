@@ -12,22 +12,22 @@ import strawberry
 
 from graphique import Dataset, GraphQL, TypedFields, typed
 
-table = ibis.read_parquet("../../../../tests/fixtures/zipcodes.parquet")
+table = ibis.read_parquet("../../../../tests/fixtures/penguins.parquet")
 
 @strawberry.type
-class Zipcodes(Dataset):
-    filter, columns, row = TypedFields.from_schema(table.schema(), "Zipcodes")  # named tuple
+class Penguins(Dataset):
+    filter, columns, row = TypedFields.from_schema(table.schema(), "Penguins")  # named tuple
     sql = strawberry.field(Dataset.sql, permission_classes=[])  # enable permissions
 
     @strawberry.field  # add schema-aware fields manually
-    def states(self) -> list[str]:
-        return self.table["state"].value_counts()[0].to_list()
+    def species(self) -> list[str]:
+        return self.table["species"].value_counts()[0].to_list()
 ```
 
 Call `GraphQL` on a `Query` type with attributes, so that the root value is stored. The types are inferred.
 ```{python}
 class Query:
-    zipcodes = Zipcodes(table=table)
+    penguins = Penguins(table=table)
 
 app = GraphQL(Query)
 ```
@@ -36,9 +36,9 @@ GraphQL implementations commonly treat top-level fields as [static methods](http
 ```{python}
 @strawberry.type
 class Query:
-    zipcodes: Zipcodes
+    penguins: Penguins
 
-Query(zipcodes=Zipcodes(table=table))
+Query(penguins=Penguins(table=table))
 ```
 
 ### Usage
@@ -49,11 +49,11 @@ def execute(query):
         raise ValueError(error)
     return result.data
 
-execute("""{ zipcodes {
+execute("""{ penguins {
     count
-    filter(state: {eq: "CA"}) { __typename count }
-    sql(query: "select * from t where state = :state", alias: "t", params: {state: "CA"}) { count }
-    states
+    filter(species: {eq: "Adelie"}) { __typename count }
+    sql(query: "select * from t where species = :species", alias: "t", params: {species: "Adelie"}) { count }
+    species
 } }""")
 ```
 

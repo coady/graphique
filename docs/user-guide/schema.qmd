@@ -2,6 +2,6 @@
 title: Example Schema
 ---
 
-Generated from a test fixture of zipcodes.
+Generated from the penguins fixture.
 
 {{< include schema.graphql lang="graphql" >}}
